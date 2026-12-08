@@ -14,7 +14,7 @@
 
 set -u
 
-readonly LAST_SESSION=14
+readonly LAST_SESSION=15
 
 # Terminal colours, but only when the output is a terminal: piping the report
 # into a file or a pager should not fill it with escape sequences.
@@ -38,7 +38,7 @@ usage() {
 Usage: check-prerequisites.sh [OPTION]... [SESSION]
 
 Check that the tools needed by the lab sessions are installed.
-SESSION is a session number (1-14); with none, every session is checked.
+SESSION is a session number (1-15); with none, every session is checked.
 
   -q, --quiet       report only what is missing
   -h, --help        show this message
@@ -320,6 +320,11 @@ check_session_13() {
 check_session_14() {
 	heading "Session 14 -- System Auditing"
 	# Lecture-led: no hands-on lab challenges in the current material.
+}
+
+check_session_15() {
+	heading "Session 15 -- Symbolic Execution"
+	check_docker
 }
 
 # The package that provides a tool, for the package manager this machine uses.

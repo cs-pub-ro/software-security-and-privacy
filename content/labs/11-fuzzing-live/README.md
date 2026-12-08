@@ -1,6 +1,6 @@
 # Session 11: Fuzzing
 
-Finding bugs by throwing inputs at a program until it crashes: coverage-guided fuzzing with libFuzzer on a toy target and on a real HTTP parser, and the AFL and KLEE tutorials.
+Finding bugs by throwing inputs at a program until it crashes: coverage-guided fuzzing with libFuzzer on a toy target and on a real HTTP parser, and the AFL tutorial.
 
 ## Getting the Files
 
@@ -16,7 +16,7 @@ Challenges that need local files have a Setup section pointing to the exact subd
 ## Prerequisites and Required Tools
 
 * `clang` (with libFuzzer) and a C/C++ toolchain.
-* Docker, for the AFL and KLEE tutorials.
+* Docker, for the AFL tutorial.
 
 From the repository root, run `./scripts/check-prerequisites.sh 11` to check.
 
@@ -26,7 +26,7 @@ After this session you should be able to:
 
 * write a fuzz harness and run a coverage-guided fuzzer against it;
 * fuzz a real library and triage the crashes it finds;
-* explain what makes code hard to fuzz, and where symbolic execution (KLEE) helps.
+* explain what makes code hard to fuzz, and how to triage the crashes a fuzzer finds.
 
 ## Tasks
 
@@ -35,4 +35,4 @@ After this session you should be able to:
 | 1 | [`01-hard-to-fuzz`](01-hard-to-fuzz/) | exercise | Fuzz a target with a guard the fuzzer must get past |
 | 2 | [`02-http-parser`](02-http-parser/) | exercise | Fuzz a real HTTP parser |
 
-The AFL and KLEE tutorials run in Docker; follow the upstream afl-training and KLEE guides.
+The AFL tutorial runs in Docker; follow the upstream afl-training guide. Symbolic execution (KLEE) is now its own lab — see session 15.
