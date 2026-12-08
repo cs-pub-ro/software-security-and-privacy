@@ -33,7 +33,7 @@ every path it could reach — one concrete input each.
 
 ### Contrast with fuzzing
 
-A fuzzer (session 11) reaches a guarded branch only by stumbling onto an input
+A fuzzer (session 10) reaches a guarded branch only by stumbling onto an input
 that satisfies it; a magic value or checksum can stall it indefinitely.
 KLEE instead *solves* for the input that takes the branch, so it gets past such
 guards directly.

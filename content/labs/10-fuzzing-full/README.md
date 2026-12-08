@@ -1,6 +1,6 @@
-# Session 11: Fuzzing
+# Session 10: Fuzzing
 
-The reference half of the [fuzzing lab](../11-fuzzing-live/README.md).
+The reference half of the [fuzzing lab](../10-fuzzing-live/README.md).
 
 Local exercises built with clang's libFuzzer; nothing to deploy.
 `02-http-parser` vendors the third-party parser under `utils/`.

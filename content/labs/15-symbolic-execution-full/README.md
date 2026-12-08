@@ -3,7 +3,7 @@
 The reference half of the [symbolic execution lab](../15-symbolic-execution-live/README.md).
 
 A single Docker-based exercise on the upstream KLEE image; nothing to build or deploy.
-This is the contrast to the [fuzzing session](../11-fuzzing-full/README.md): fuzzing finds inputs by trying many; KLEE derives them by solving a path's constraints.
+This is the contrast to the [fuzzing session](../10-fuzzing-full/README.md): fuzzing finds inputs by trying many; KLEE derives them by solving a path's constraints.
 
 ## Tasks
 

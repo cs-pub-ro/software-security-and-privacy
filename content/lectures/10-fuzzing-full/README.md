@@ -1,6 +1,6 @@
-# Session 11: Fuzzing
+# Session 10: Fuzzing
 
-The full version of the lecture, written to be read after it; the [live plan](../11-fuzzing-live/README.md) is its thin counterpart.
+The full version of the lecture, written to be read after it; the [live plan](../10-fuzzing-live/README.md) is its thin counterpart.
 
 The detailed material is being ported from the previous edition's Beamer deck (`sis-internal/10-fuzzing/slides/slides.tex`) into the Quarto deck in [`slides/`](slides/).
 
@@ -11,4 +11,4 @@ The detailed material is being ported from the previous edition's Beamer deck (`
 
 ## References
 
-* The lab that accompanies this lecture: [`labs/11-fuzzing`](../../labs/11-fuzzing-full/README.md).
+* The lab that accompanies this lecture: [`labs/10-fuzzing`](../../labs/10-fuzzing-full/README.md).

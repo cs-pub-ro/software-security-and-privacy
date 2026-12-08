@@ -1,4 +1,4 @@
-# Instructor Notes: Session 10 --- Supply Chain Security
+# Instructor Notes: Session 11 --- Supply Chain Security
 
 Hands-on tutorial, no deployment. Build verification owed.
 

@@ -1,4 +1,4 @@
-# Session 10: Software Supply Chain Security
+# Session 11: Software Supply Chain Security
 
 Trusting what you ship and what you depend on: signing container images and verifying signatures, so a consumer can tell a genuine artifact from a tampered one.
 
@@ -8,7 +8,7 @@ Clone the repository to get the challenge source files:
 
 ```console
 git clone https://github.com/cs-pub-ro/software-security-and-privacy.git
-cd software-security-and-privacy/content/labs/10-supply-chain-security-live
+cd software-security-and-privacy/content/labs/11-supply-chain-security-live
 ```
 
 Challenges that need local files have a Setup section pointing to the exact subdirectory.
@@ -18,7 +18,7 @@ Challenges that need local files have a Setup section pointing to the exact subd
 * Docker and a Docker Hub account.
 * `cosign`.
 
-From the repository root, run `./scripts/check-prerequisites.sh 10` to check.
+From the repository root, run `./scripts/check-prerequisites.sh 11` to check.
 
 ## Learning Objectives
 

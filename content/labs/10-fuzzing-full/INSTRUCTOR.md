@@ -1,4 +1,4 @@
-# Instructor Notes: Session 11 --- Fuzzing
+# Instructor Notes: Session 10 --- Fuzzing
 
 Local exercises. Build verification owed.
 

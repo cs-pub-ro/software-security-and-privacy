@@ -1,6 +1,6 @@
-# Session 10: Software Supply Chain Security
+# Session 11: Software Supply Chain Security
 
-The reference half of the [supply chain lab](../10-supply-chain-security-live/README.md).
+The reference half of the [supply chain lab](../11-supply-chain-security-live/README.md).
 
 A hands-on cosign tutorial; nothing to deploy.
 

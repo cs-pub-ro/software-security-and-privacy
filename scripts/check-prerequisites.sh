@@ -296,16 +296,16 @@ check_session_09() {
 }
 
 check_session_10() {
-	heading "Session 10 -- Supply Chain Security"
-	check_docker
-	check_command cosign
-}
-
-check_session_11() {
-	heading "Session 11 -- Fuzzing"
+	heading "Session 10 -- Fuzzing"
 	check_command clang
 	check_command afl-fuzz
 	check_docker
+}
+
+check_session_11() {
+	heading "Session 11 -- Supply Chain Security"
+	check_docker
+	check_command cosign
 }
 
 check_session_12() {

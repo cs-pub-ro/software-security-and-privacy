@@ -1,4 +1,4 @@
-# Session 11: Fuzzing
+# Session 10: Fuzzing
 
 Finding bugs by throwing inputs at a program until it crashes: coverage-guided fuzzing with libFuzzer on a toy target and on a real HTTP parser, and the AFL tutorial.
 
@@ -8,7 +8,7 @@ Clone the repository to get the challenge source files:
 
 ```console
 git clone https://github.com/cs-pub-ro/software-security-and-privacy.git
-cd software-security-and-privacy/content/labs/11-fuzzing-live
+cd software-security-and-privacy/content/labs/10-fuzzing-live
 ```
 
 Challenges that need local files have a Setup section pointing to the exact subdirectory.
@@ -18,7 +18,7 @@ Challenges that need local files have a Setup section pointing to the exact subd
 * `clang` (with libFuzzer) and a C/C++ toolchain.
 * Docker, for the AFL tutorial.
 
-From the repository root, run `./scripts/check-prerequisites.sh 11` to check.
+From the repository root, run `./scripts/check-prerequisites.sh 10` to check.
 
 ## Learning Objectives
 
