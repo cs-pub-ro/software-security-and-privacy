@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="680" viewBox="0 0 1500 680" font-family="DejaVu Sans, sans-serif">
+  <rect x="0" y="0" width="1500" height="680" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="750" y="40" font-size="30" font-weight="bold" text-anchor="middle" fill="#14213d">The Fuzzing Loop: Proactive Bug Discovery</text>
+  <text x="750" y="68" font-size="14" text-anchor="middle" fill="#555555">Generate inputs, run an instrumented target, let coverage feedback steer toward new paths &#8212; and catch the crash before an attacker does.</text>
+
+  <!-- ===================== PIPELINE BOXES ===================== -->
+  <!-- Box 1: SEED CORPUS -->
+  <rect x="40" y="92" width="200" height="90" rx="8" fill="#1d3557"/>
+  <text x="140" y="120" font-size="15" font-weight="bold" text-anchor="middle" fill="#ffffff">1. SEED CORPUS</text>
+  <text x="140" y="145" font-size="11.5" text-anchor="middle" fill="#cdd9ea">valid sample inputs</text>
+  <text x="140" y="165" font-size="11.5" text-anchor="middle" fill="#cdd9ea">(may start empty)</text>
+
+  <!-- Box 2: MUTATE / GENERATE -->
+  <rect x="284" y="92" width="200" height="90" rx="8" fill="#1d3557"/>
+  <text x="384" y="120" font-size="15" font-weight="bold" text-anchor="middle" fill="#ffffff">2. MUTATE / GEN</text>
+  <text x="384" y="145" font-size="11.5" text-anchor="middle" fill="#cdd9ea">flip, splice, grammar</text>
+  <text x="384" y="165" font-size="11.5" text-anchor="middle" fill="#cdd9ea">dumb &#8596; smart</text>
+
+  <!-- Box 3: RUN TARGET -->
+  <rect x="528" y="92" width="200" height="90" rx="8" fill="#1d3557"/>
+  <text x="628" y="120" font-size="15" font-weight="bold" text-anchor="middle" fill="#ffffff">3. RUN TARGET</text>
+  <text x="628" y="145" font-size="11.5" text-anchor="middle" fill="#cdd9ea">instrumented build</text>
+  <text x="628" y="165" font-size="11.5" text-anchor="middle" fill="#cdd9ea">+ sanitizers (ASan)</text>
+
+  <!-- Box 4: OBSERVE -->
+  <rect x="772" y="92" width="200" height="90" rx="8" fill="#1d3557"/>
+  <text x="872" y="120" font-size="15" font-weight="bold" text-anchor="middle" fill="#ffffff">4. OBSERVE</text>
+  <text x="872" y="145" font-size="11.5" text-anchor="middle" fill="#cdd9ea">coverage + crashes</text>
+  <text x="872" y="165" font-size="11.5" text-anchor="middle" fill="#cdd9ea">new path? keep seed</text>
+
+  <!-- Box 5: CRASH TRIAGE -->
+  <rect x="1016" y="92" width="200" height="90" rx="8" fill="#7a2b22"/>
+  <text x="1116" y="120" font-size="15" font-weight="bold" text-anchor="middle" fill="#ffffff">5. CRASH TRIAGE</text>
+  <text x="1116" y="145" font-size="11.5" text-anchor="middle" fill="#f1d7d3">dedup + minimize</text>
+  <text x="1116" y="165" font-size="11.5" text-anchor="middle" fill="#f1d7d3">reproduce</text>
+
+  <!-- Box 6: ROOT-CAUSE & FIX -->
+  <rect x="1260" y="92" width="200" height="90" rx="8" fill="#2a6f3b"/>
+  <text x="1360" y="120" font-size="15" font-weight="bold" text-anchor="middle" fill="#ffffff">6. FIX</text>
+  <text x="1360" y="145" font-size="11.5" text-anchor="middle" fill="#d6ecdc">patch, regress-test</text>
+  <text x="1360" y="165" font-size="11.5" text-anchor="middle" fill="#d6ecdc">report CVE</text>
+
+  <!-- arrows between boxes -->
+  <polygon points="246,125 276,137 246,149" fill="#1d3557"/>
+  <polygon points="490,125 520,137 490,149" fill="#1d3557"/>
+  <polygon points="734,125 764,137 734,149" fill="#1d3557"/>
+  <polygon points="978,125 1008,137 978,149" fill="#7a2b22"/>
+  <polygon points="1222,125 1252,137 1222,149" fill="#2a6f3b"/>
+
+  <!-- feedback loop: OBSERVE -> MUTATE -->
+  <path d="M 872,182 C 872,238 384,238 384,184" stroke="#2a6f3b" stroke-width="2.5" fill="none"/>
+  <polygon points="376,196 384,182 392,196" fill="#2a6f3b"/>
+  <text x="628" y="232" font-size="13" font-weight="bold" text-anchor="middle" fill="#2a6f3b">coverage feedback &#8212; interesting inputs become new seeds</text>
+
+  <!-- ===================== CONTEXT BANDS ===================== -->
+  <!-- Band A: WHAT YOU FUZZ -->
+  <rect x="40" y="262" width="1420" height="72" rx="8" fill="#eef2f7" stroke="#c9d4e3"/>
+  <text x="60" y="290" font-size="15" font-weight="bold" fill="#1d3557">WHAT YOU FUZZ</text>
+  <text x="60" y="311" font-size="12.5" fill="#333333">payload &#8212; stdin / file / network (parsers, codecs)   &#8226;   API / library &#8212; call sequences and structured args (libFuzzer)   &#8226;   OS kernel &#8212; syscalls in a VM</text>
+  <text x="60" y="328" font-size="12.5" fill="#333333">kernel coverage: KCOV (syzkaller) or hardware Intel PT (kAFL / Nyx) &#8212; no source rebuild needed</text>
+
+  <!-- Band B: HOW YOU SCALE -->
+  <rect x="40" y="346" width="1420" height="72" rx="8" fill="#eef2f7" stroke="#c9d4e3"/>
+  <text x="60" y="374" font-size="15" font-weight="bold" fill="#1d3557">HOW YOU SCALE</text>
+  <text x="60" y="395" font-size="12.5" fill="#333333">fork server (skip re-exec)   &#8226;   massive parallelism   &#8226;   coverage-guided greybox (the AFL++ lineage)   &#8226;   continuous fuzzing wired into CI/CD</text>
+  <text x="60" y="412" font-size="12.5" fill="#333333">OSS-Fuzz: 1000+ open-source projects, tens of thousands of bugs found and auto-filed;  FuzzBench measures fuzzer-vs-fuzzer fairly</text>
+
+  <!-- Band C: ROP yardstick -->
+  <rect x="40" y="430" width="1420" height="72" rx="8" fill="#fbeeec" stroke="#e3c6c1"/>
+  <text x="60" y="458" font-size="15" font-weight="bold" fill="#7a2b22">ROP: THE YARDSTICK</text>
+  <text x="60" y="479" font-size="12.5" fill="#333333">a ROP chain needs a memory-corruption foothold (buffer overflow, use-after-free). Fuzzing + sanitizers surface that exact bug class.</text>
+  <text x="60" y="496" font-size="12.5" fill="#333333">Find and fix it pre-deployment &#8212; or let the attacker find it first. Fuzzing is proactive discovery of the ROP foothold.</text>
+
+  <!-- Band D: age of AI -->
+  <rect x="40" y="514" width="1420" height="72" rx="8" fill="#eef7f0" stroke="#c3ddcb"/>
+  <text x="60" y="542" font-size="15" font-weight="bold" fill="#2a6f3b">IN THE AGE OF AI</text>
+  <text x="60" y="563" font-size="12.5" fill="#333333">LLMs write harnesses and seeds (OSS-Fuzz-Gen), and triage and patch crashes (DARPA AIxCC 2025); Big Sleep found a bug fuzzing had missed.</text>
+  <text x="60" y="580" font-size="12.5" fill="#333333">But the crash stays the ground-truth oracle &#8212; AI proposes, the sanitized run disposes. Fuzzing + AI, not either alone.</text>
+
+  <!-- Bottom takeaway -->
+  <rect x="40" y="600" width="1420" height="48" rx="8" fill="#14213d"/>
+  <text x="750" y="630" font-size="16" font-weight="bold" text-anchor="middle" fill="#ffffff">Automate the loop, make bugs loud with sanitizers, steer with coverage, scale in CI &#8212; and fix the crash before it ships.</text>
+</svg>

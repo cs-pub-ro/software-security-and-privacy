@@ -1,0 +1,6 @@
+# AFL++ dictionary: known tokens/keywords of the input format.
+# Feeding a fuzzer the "magic" strings it would otherwise have to discover is a
+# standard, cheap accelerator. Here it supplies the "ROP!" token that guards the
+# deep code path, so coverage-guided fuzzing reaches the deep bug in seconds.
+token_rop="ROP!"
+magic_fz="FZ"

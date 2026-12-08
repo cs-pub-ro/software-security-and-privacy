@@ -1,0 +1,19 @@
+# Everything is built INSIDE the demo containers; nothing here should be tracked.
+# These guard against stray host-side artifacts if someone compiles/fuzzes locally.
+target
+target_fixed
+target_afl
+target_asan
+target_cmplog
+target_plain
+tp
+*.o
+*.out
+a.out
+core
+core.*
+crashes/
+crashes_fixed/
+out/
+asan.txt
+*.log

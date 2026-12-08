@@ -1,0 +1,633 @@
+\documentclass{curs}
+
+% Comment out lines below in case of no code to be included.
+%\usepackage{code/highlight}
+\usepackage{color}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{multicol}
+%\usepackage{alltt}
+
+
+\title[Session 10]{Session 10}
+\subtitle{Fuzzing}
+\author{Security of Information Systems (SIS)}
+\date{December 11, 2026}
+
+\begin{document}
+
+\frame{\titlepage}
+
+
+% ---------------------------------------------------------------------------
+% Session map (storyline diagram) -- STARTING point (requirement 8).
+% ---------------------------------------------------------------------------
+\begin{frame}{Session Map: The Fuzzing Loop}
+  \begin{center}
+    \includegraphics[width=\textwidth]{img/storyline}
+  \end{center}
+  \begin{center}
+    \tiny Generate an input, run an instrumented target made to crash loudly, let
+    \textbf{coverage feedback} steer toward new code, and fix the crash before it
+    ships --- scaled in CI, tied back to ROP, and now paired with AI.
+  \end{center}
+\end{frame}
+
+
+% ---------------------------------------------------------------------------
+% PAPERS -- prominent (requirement 9): students read these and are quizzed.
+% ---------------------------------------------------------------------------
+\begin{frame}{Papers to Read (Quiz Next Lecture)}
+  \begin{block}{Read both before the next lecture --- there will be a quiz}
+  \begin{enumerate}
+    \item \href{https://nyx-fuzz.com/papers/}{\textbf{``kAFL: Hardware-Assisted
+      Feedback Fuzzing for OS Kernels''} (USENIX Security 2017)}
+      \begin{itemize}
+        \item fuzzing the \emph{kernel}: get coverage from \textbf{hardware (Intel PT)},
+          run under KVM, no source instrumentation --- the state of the art in OS fuzzing
+      \end{itemize}
+    \item \href{https://www.ndss-symposium.org/wp-content/uploads/fuzzing2022_23004_paper.pdf}{\textbf{``Dissecting
+      American Fuzzy Lop: A FuzzBench Evaluation''} (NDSS FUZZING Workshop, 2022)}
+      \begin{itemize}
+        \item an \emph{empirical} dissection of \textbf{AFL}: which of its components
+          actually matter, measured rigorously on FuzzBench
+      \end{itemize}
+  \end{enumerate}
+  \end{block}
+  \begin{center}
+    \small One paper pushes fuzzing into the \textbf{kernel}; the other measures what
+    makes a fuzzer \textbf{work}. Keep both in mind all session.
+  \end{center}
+\end{frame}
+
+
+\begin{frame}{The Story So Far --- and Where Fuzzing Fits}
+  \begin{itemize}
+    \pause \item Sessions 3--6: attackers turn a bug into \textbf{code execution} ---
+      a \textbf{ROP} chain, an injection, a privilege escalation
+    \pause \item Sessions 7--8: \textbf{confine} and \textbf{isolate} --- contain the
+      damage once a bug is exploited
+    \pause \item Session 9: \textbf{shift left} --- build security in \textbf{before}
+      shipping; find the bug first
+    \pause \item \textbf{this session}: \textbf{fuzzing} --- the most productive way to
+      \emph{find the memory bug} proactively, automatically, at scale
+    \pause \item the crash you find today is the \textbf{ROP foothold} an attacker does
+      not get tomorrow
+  \end{itemize}
+\end{frame}
+
+
+\section{Overview}
+
+\begin{frame}{Software Testing}
+  \begin{itemize}
+    \pause \item validating the implementation against what it \emph{should} do
+    \pause \item \textbf{``oracles''}: specification, contracts, assertions --- what
+      decides \textbf{pass} vs \textbf{fail}
+    \pause \item goal: find \textbf{bugs} and \textbf{vulnerabilities} before users (and
+      attackers) do
+    \pause \item the hard part: the dangerous input is the one \textbf{nobody thought
+      to write a test for}
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Types of Testing}
+  \begin{figure}
+    \centering
+    \includegraphics[width=0.6\textwidth]{img/types-of-software-testing.png}
+  \end{figure}
+  \begin{center}
+    \pause \tiny fuzzing is \textbf{dynamic}, mostly \textbf{black/grey-box}, and
+    \textbf{automated} --- it generates its own inputs
+  \end{center}
+\end{frame}
+
+
+\begin{frame}{Blackbox / Interface Testing}
+  \begin{itemize}
+    \pause \item do not care / know the internals
+    \pause \item validate input according to specification
+    \pause \item send input, validate output
+    \pause \item the same ``feed input, watch behaviour'' approach fuzzing starts from
+      --- then fuzzing \textbf{adds a feedback loop}
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Property-based Testing}
+  \begin{itemize}
+    \pause \item define a \textbf{property} that must hold for a function
+      (e.g.\ \texttt{decode(encode(x)) == x})
+    \pause \item the framework \textbf{generates} many inputs automatically
+    \pause \item on failure it \textbf{``shrinks''} the input to a minimal counterexample
+    \pause \item QuickCheck (Haskell), Hypothesis (Python) --- a close cousin of fuzzing
+      with an \textbf{explicit oracle} beyond ``it crashed''
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Property-based Testing vs. Fuzzing}
+  \begin{figure}
+    \centering
+    \includegraphics[width=0.6\textwidth]{img/property-based-testing.png}
+  \end{figure}
+\end{frame}
+
+
+\begin{frame}{Fuzzing (as testing)}
+  \begin{itemize}
+    \pause \item send \textbf{quasi-random} inputs, at volume
+    \pause \item collect results and \textbf{failures} (the crash is the universal oracle)
+    \pause \item do it \textbf{automatically}, millions of executions
+    \pause \item have a \textbf{feedback loop} based on results / behaviour (coverage)
+    \pause \item \url{https://github.com/google/fuzzing/blob/master/docs/glossary.md}
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{A Very Old Idea, Made Sharp}
+  \begin{itemize}
+    \pause \item \textbf{Miller et al., 1990}: fed \textbf{random} input to UNIX
+      command-line utilities --- crashed \textbf{25--33\%} of them
+    \pause \item the term \emph{``fuzz''} comes from that study; the technique is
+      \textbf{30+ years old}
+    \pause \item what changed: \textbf{coverage feedback}, \textbf{sanitizers}, cheap
+      \textbf{parallelism}, and \textbf{continuous} fuzzing in the cloud
+    \pause \item result: fuzzing went from a party trick to the \textbf{dominant}
+      bug-finding method in industry
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Pre and Post Fuzzing}
+  \begin{itemize}
+    \pause \item \textbf{before}: prepare an initial set of inputs --- the \textbf{seed
+      corpus} (if any)
+    \pause \item build a \textbf{harness}: the entry point that feeds one input to the
+      target (see later)
+    \pause \item \textbf{after}: analyze the output --- \textbf{crashes}, hangs,
+      sanitizer reports
+    \pause \item \textbf{triage} (dedup, minimize, root-cause) and \textbf{fix} the
+      program --- then add a regression test
+  \end{itemize}
+\end{frame}
+
+
+\section{Fuzzer Types}
+
+\begin{frame}{Fuzzer Architecture}
+  \begin{figure}
+    \centering
+    \includegraphics[width=0.8\textwidth]{img/fuzzing}
+  \end{figure}
+  \begin{center}
+    \pause \tiny input generator $\rightarrow$ target under instrumentation
+    $\rightarrow$ monitor for crashes/coverage $\rightarrow$ feed results back
+  \end{center}
+\end{frame}
+
+
+\begin{frame}{Dumb vs Smart Fuzzing}
+  \begin{itemize}
+    \pause \item \textbf{dumb}: pure random data --- ignores input structure
+    \pause \item \textbf{smart}: knows the data format (headers, checksums, grammar)
+    \pause \item dumb: simpler, but wastes runs on inputs rejected at the first parse check
+    \pause \item smart: more complex to build, but reaches \textbf{deep} code paths
+    \pause \item the \emph{magic-bytes / checksum} problem is exactly why \textbf{coverage
+      feedback} (greybox) was invented
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Blackbox vs Greybox vs Whitebox Fuzzing}
+  \begin{figure}
+    \centering
+    \includegraphics[width=\textwidth]{img/fuzzing-types.png}
+  \end{figure}
+  \begin{center}
+    \pause \tiny \textbf{blackbox}: I/O only \quad \textbf{greybox}: lightweight
+    coverage feedback \quad \textbf{whitebox}: program analysis / symbolic execution
+  \end{center}
+\end{frame}
+
+
+\begin{frame}{The Greybox Sweet Spot}
+  \begin{itemize}
+    \pause \item \textbf{blackbox} is cheap but blind; \textbf{whitebox} is precise but
+      slow and heavy
+    \pause \item \textbf{greybox}: add \emph{lightweight} coverage instrumentation ---
+      almost free, hugely informative
+    \pause \item keep an input as a \textbf{new seed} only if it reaches \textbf{new
+      code} --- the corpus \textbf{evolves} toward unexplored paths
+    \pause \item this one idea (AFL, 2013) is why modern fuzzing \textbf{exploded} ---
+      it finds the magic bytes on its own
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Fuzzer Harness}
+  \begin{itemize}
+    \pause \item a \textbf{testing harness}: the glue that turns one input into one run
+      of the target
+    \pause \item an \textbf{entry point} in the program / library executable
+    \pause \item update the code to \textbf{accept the fuzzer's input} (stdin, a file,
+      a buffer)
+    \pause \item the \textbf{libFuzzer} convention:
+      \texttt{int LLVMFuzzerTestOneInput(const uint8\_t *data, size\_t size)}
+    \pause \item a \textbf{good harness} is most of the work --- it decides what code the
+      fuzzer can even reach
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Mutation vs Generational Fuzzing}
+  \begin{figure}
+    \centering
+    \includegraphics[width=0.82\textwidth]{img/mutation-vs-generation.jpg}
+  \end{figure}
+  \begin{center}
+    \pause \tiny \textbf{mutation}: perturb real samples (bit-flips, splices) \quad
+    \textbf{generational}: build inputs from a \textbf{model/grammar} of the format
+  \end{center}
+\end{frame}
+
+
+\begin{frame}{Payload Fuzzing vs API Fuzzing}
+  \begin{itemize}
+    \pause \item \textbf{payload}: create input, send it to the program, capture output
+      \begin{itemize}
+        \item the program has input surfaces: \textbf{standard input}, \textbf{files},
+          \textbf{sockets}
+      \end{itemize}
+    \pause \item \textbf{API fuzzing}: the target is a \textbf{library}; input is a
+      \textbf{sequence of calls} with structured arguments
+    \pause \item make the call, receive the return value / state, \textbf{analyze crashes}
+    \pause \item most of \textbf{OSS-Fuzz} is libFuzzer-style \textbf{API} fuzzing of
+      parsing libraries
+  \end{itemize}
+\end{frame}
+
+
+\section{Coverage \& Instrumentation}
+
+\begin{frame}{Coverage-based Fuzzing}
+  \begin{figure}
+    \centering
+    \includegraphics[width=\textwidth]{img/coverage-based-fuzzing}
+  \end{figure}
+\end{frame}
+
+
+\begin{frame}{Coverage-based Fuzzing Process}
+  \begin{figure}
+    \centering
+    \includegraphics[width=\textwidth]{img/coverage-based-fuzzing-process}
+  \end{figure}
+\end{frame}
+
+
+\begin{frame}{GCOV, KCOV --- Build-time Coverage}
+  \begin{itemize}
+    \pause \item \textbf{GCOV}: GNU coverage tool --- instruments \textbf{source} at
+      build time
+    \pause \item \textbf{KCOV}: coverage for the \textbf{Linux kernel}, exposed via
+      \texttt{debugfs} --- the engine behind \textbf{syzkaller}
+    \pause \item both \textbf{enabled at build time} (\texttt{-fsanitize-coverage},
+      \texttt{CONFIG\_KCOV})
+    \pause \item also \textbf{lcov}, \textbf{bcov}; LLVM \textbf{SanitizerCoverage} is the
+      modern workhorse (AFL++, libFuzzer)
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Runtime / Binary-only Instrumentation}
+  \begin{itemize}
+    \pause \item when you \textbf{cannot rebuild}: closed-source, firmware, third-party blobs
+    \pause \item instrument the program \textbf{at runtime}: QEMU mode, \textbf{DynamoRIO},
+      \textbf{Intel Pin}, Frida
+    \pause \item \textbf{slower} than build-time instrumentation --- but no source needed
+    \pause \item or get coverage from \textbf{hardware}: \textbf{Intel PT} (processor
+      trace) --- the kAFL / Nyx approach
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Using Sanitizers --- Make Bugs Loud}
+  \begin{itemize}
+    \pause \item build the fuzz target \textbf{with sanitizers} --- they \textbf{force
+      silent corruption to crash}
+    \pause \item \textbf{ASan} (out-of-bounds, use-after-free), \textbf{UBSan}
+      (undefined behaviour), \textbf{MSan} (uninitialized reads), \textbf{TSan} (races),
+      \textbf{KASAN} (kernel)
+    \pause \item without them, a heap overflow may \textbf{corrupt silently} and never
+      crash --- the fuzzer sees nothing
+    \pause \item sanitizers are the \textbf{oracle amplifier}: they turn ``no observable
+      effect'' into a catchable, localized report
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Fork Server --- Make Runs Cheap}
+  \begin{itemize}
+    \pause \item start a fresh target instance \textbf{per input} --- but
+      \texttt{execve} + loader + init is \textbf{expensive}
+    \pause \item the \textbf{fork server}: initialize \textbf{once}, then \texttt{fork()}
+      a clone per input, skipping startup
+    \pause \item a ``harness'' that gets the app to serve a new input \textbf{fast} ---
+      executions/sec is the currency of fuzzing
+    \pause \item combine with \textbf{persistent mode} (loop in-process) and \textbf{massive
+      parallelism} --- thousands of exec/s per core
+  \end{itemize}
+\end{frame}
+
+
+\section{API / OS Fuzzing}
+
+\begin{frame}{API Fuzzing}
+  \begin{itemize}
+    \pause \item instead of a payload, construct \textbf{arguments} (structures)
+    \pause \item it is similar to a set of payloads --- a \textbf{sequence} of calls
+    \pause \item make the call with arguments instead of sending a payload
+    \pause \item receive the return value / observe state instead of reading output
+    \pause \item still aim to \textbf{capture crashes} (with sanitizers underneath)
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{OS Fuzzing}
+  \begin{itemize}
+    \pause \item fuzz the \textbf{syscall interface} --- the kernel is the ultimate
+      high-value, untrusted-input target
+    \pause \item run \textbf{inside a virtual machine} --- a kernel crash takes the whole
+      OS down
+    \pause \item a \textbf{manager} outside the VM captures crashes and \textbf{restarts}
+      the VM
+    \pause \item the hard question: \textbf{how do you get coverage} from inside a running
+      kernel?
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Syzkaller}
+  \begin{figure}
+    \centering
+    \includegraphics[width=0.88\textwidth]{img/syzkaller}
+  \end{figure}
+  \begin{center}
+    \pause \tiny KCOV for coverage, \textbf{syscall descriptions} for structure; Google's
+    \textbf{syzbot} runs it continuously and has filed \textbf{thousands} of Linux
+    kernel bugs
+  \end{center}
+\end{frame}
+
+
+\begin{frame}{kAFL / Nyx}
+  \begin{itemize}
+    \pause \item \textbf{KVM}-based --- fuzz an OS / hypervisor at near-native speed
+    \pause \item use \textbf{Intel PT} (processor trace) for \textbf{coverage} ---
+      from hardware, not from a rebuild
+    \pause \item \textbf{no build-level coverage} part required --- fuzz what you cannot
+      instrument
+    \pause \item \textbf{Nyx}: snapshot-based, structured, for complex targets
+      (hypervisors, full systems)
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{kAFL}
+  \begin{figure}
+    \centering
+    \includegraphics[width=\textwidth]{img/kafl}
+  \end{figure}
+\end{frame}
+
+
+\begin{frame}{Nyx}
+  \begin{figure}
+    \centering
+    \includegraphics[width=\textwidth]{img/nyx}
+  \end{figure}
+\end{frame}
+
+
+\begin{frame}{k/FX}
+  \begin{itemize}
+    \pause \item \url{https://github.com/intel/kernel-fuzzer-for-xen-project}
+    \pause \item a \textbf{kernel fuzzer} built on \textbf{Xen}
+    \pause \item uses \textbf{VMI} (virtual machine introspection) + \textbf{AFL}
+    \pause \item same theme: get \textbf{coverage} and \textbf{snapshots} from the
+      \textbf{virtualization layer}
+  \end{itemize}
+\end{frame}
+
+
+\section{State of the Art}
+
+\begin{frame}{Return-Oriented Programming, Revisited}
+  \begin{itemize}
+    \pause \item ROP (Sessions 3--6): chain existing \texttt{ret}-terminated
+      \textbf{gadgets} to run arbitrary logic \textbf{without injecting code} --- it
+      defeats DEP/W\^{}X
+    \pause \item but a ROP chain \textbf{needs a foothold}: a \textbf{memory-corruption
+      bug} (overflow, use-after-free) to hijack control flow first
+    \pause \item \textbf{fuzzing is how you find that foothold} --- proactively, before
+      the attacker, with \textbf{sanitizers} making it loud
+    \pause \item find \& fix the overflow $\Rightarrow$ \textbf{no foothold}
+      $\Rightarrow$ \textbf{no ROP chain}
+    \pause \item ROP is the \textbf{yardstick}: fuzzing earns its keep by catching the
+      exact bug class that starts the chain
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Modern Vulnerabilities: Found (or Missed) by Fuzzing}
+  \begin{itemize}
+    \pause \item \textbf{Heartbleed} (CVE-2014-0160, OpenSSL): a missing bounds check ---
+      a fuzzer + ASan finds it in \textbf{seconds} (and now does, in OSS-Fuzz)
+    \pause \item \textbf{Cloudbleed} (2017, Cloudflare): a buffer over-read leaking memory
+      into cached pages --- a classic fuzzable parser bug
+    \pause \item \textbf{syzbot}: \textbf{thousands} of Linux kernel bugs, found and
+      auto-reported continuously
+    \pause \item \textbf{OSS-Fuzz}: tens of thousands of bugs across \textbf{1000+}
+      projects (sqlite, OpenSSL, libpng, ffmpeg, \ldots)
+    \pause \item the lesson: ubiquitous \textbf{parsers} and \textbf{protocol libraries}
+      are exactly what fuzzing is best at
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Modern Fuzzers}
+  \begin{itemize}
+    \pause \item \textbf{AFL} / \textbf{AFL++}: the coverage-guided greybox workhorse
+    \pause \item \textbf{libFuzzer}: in-process, API-level (LLVM)
+    \pause \item \textbf{honggfuzz}: multi-threaded, hardware-feedback capable
+    \pause \item \textbf{OSS-Fuzz}: continuous fuzzing as a service for open source \\
+      {\small \url{https://google.github.io/oss-fuzz/}}
+    \pause \item \textbf{FuzzBench}: fair, reproducible fuzzer benchmarking \\
+      {\small \url{https://google.github.io/fuzzbench/}}
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Fuzzing Is Not Magic: Evaluate It Honestly}
+  \begin{itemize}
+    \pause \item fuzzers are \textbf{randomized} --- one run tells you little
+    \pause \item \textbf{Klees et al.\ (CCS 2018)}, ``Evaluating Fuzz Testing'': most
+      papers measured it \textbf{wrong}
+    \pause \item do it right: \textbf{many trials}, report \textbf{variance}, use
+      \textbf{statistical} tests, fix the \textbf{time budget} and \textbf{seeds}
+    \pause \item measure what matters: \textbf{bugs found} (ground truth), not just
+      coverage or crash counts
+    \pause \item this rigor is exactly what \textbf{FuzzBench} and the AFL-dissection
+      paper provide
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Beyond Fuzzing: Symbolic \& Concolic Execution}
+  \begin{itemize}
+    \pause \item fuzzing is weak at \textbf{narrow} checks (\texttt{if (x == 0xdeadbeef)})
+    \pause \item \textbf{symbolic execution}: treat input as symbols, \textbf{solve}
+      (SMT) for inputs that take a given branch
+    \pause \item \textbf{concolic} (concrete + symbolic): \textbf{KLEE}, \textbf{angr},
+      \textbf{SAGE}, \textbf{S2E}
+    \pause \item \textbf{hybrid fuzzing} (\textbf{Driller}, QSYM): fuzz fast, call the
+      solver only when stuck --- best of both
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Cyber-Reasoning Systems (CRS)}
+  \begin{itemize}
+    \pause \item fully \textbf{autonomous}: analyze a system, \textbf{find} the
+      vulnerability, \textbf{prove} it, \textbf{patch} it --- no human in the loop
+    \pause \item combine \textbf{fuzzing}, \textbf{symbolic execution} and program analysis
+    \pause \item \textbf{DARPA Cyber Grand Challenge, 2016}: the first all-machine
+      CTF \\ {\small \url{https://www.darpa.mil/program/cyber-grand-challenge}}
+    \pause \item the idea that the next slide brings up to date with \textbf{LLMs}
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Fuzzing in the Age of AI}
+  \begin{itemize}
+    \pause \item \textbf{LLMs write the hard part}: harnesses and seeds ---
+      \textbf{OSS-Fuzz-Gen} found bugs in code fuzzed for \textbf{years} (e.g.\ a
+      long-standing OpenSSL issue, CVE-2024-9143)
+    \pause \item \textbf{Big Sleep} (Google Project Zero + DeepMind, 2024): an LLM agent
+      found an exploitable \textbf{SQLite} bug that \textbf{fuzzing had missed}
+    \pause \item \textbf{DARPA AIxCC} (DEF CON, Aug 2025): AI cyber-reasoning systems
+      find \emph{and} patch bugs at scale --- \textbf{Team Atlanta} won (\$4M); the CGC,
+      reborn with LLMs
+    \pause \item but the \textbf{sanitized crash is still the oracle}: AI \textbf{proposes}
+      inputs/patches, the \textbf{instrumented run disposes}
+    \pause \item \textbf{fuzzing + AI}, not either alone --- the loop stays; AI makes it
+      smarter
+  \end{itemize}
+\end{frame}
+
+
+\section{Summary}
+
+\begin{frame}{Take-aways}
+  \begin{enumerate}
+    \pause \item \textbf{Fuzzing} is cheap, automated, \textbf{proactive} bug discovery:
+      flood the target with inputs and let the \textbf{crash} be the oracle.
+    \pause \item The engine is the \textbf{coverage-guided greybox loop}: keep inputs
+      that reach \textbf{new code}, and make bugs loud with \textbf{sanitizers}.
+    \pause \item \textbf{Match the interface}: payload (stdin/file/socket), \textbf{API}
+      (libFuzzer), or \textbf{OS kernel} (syzkaller/KCOV, kAFL/Nyx via Intel PT).
+    \pause \item \textbf{Scale and measure}: \textbf{fork servers} + parallelism, continuous
+      \textbf{OSS-Fuzz} in CI, honest evaluation (\textbf{FuzzBench}, Klees et al.).
+    \pause \item \textbf{ROP is the yardstick}: fuzzing finds the memory-corruption
+      foothold first. Combine with \textbf{symbolic execution} and \textbf{AI} ---
+      \textbf{no single technique finds everything}.
+  \end{enumerate}
+\end{frame}
+
+
+\begin{frame}{Keywords}
+  \begin{columns}
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}
+        \item fuzzing, oracle, crash
+        \item seed corpus, harness
+        \item mutation vs generational
+        \item dumb vs smart
+        \item blackbox / greybox / whitebox
+        \item coverage-guided greybox
+        \item AFL / AFL++ / libFuzzer
+        \item sanitizers (ASan, KASAN)
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}
+        \item coverage: GCOV, KCOV, Intel PT
+        \item fork server, persistent mode
+        \item API fuzzing, OS fuzzing
+        \item syzkaller, kAFL, Nyx
+        \item OSS-Fuzz, FuzzBench
+        \item symbolic / concolic, hybrid
+        \item cyber-reasoning systems
+        \item fuzzing + AI (AIxCC, Big Sleep)
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+
+% ---------------------------------------------------------------------------
+% Session map (storyline diagram) -- ENDING point (requirement 8).
+% ---------------------------------------------------------------------------
+\begin{frame}{The Whole Session in One Picture}
+  \begin{center}
+    \includegraphics[width=\textwidth]{img/storyline}
+  \end{center}
+  \begin{center}
+    \tiny Generate and mutate inputs, run an instrumented target with sanitizers, let
+    coverage feedback evolve the corpus, scale it in CI (OSS-Fuzz), fuzz the right
+    interface (payload / API / kernel), triage every crash --- and find the ROP
+    foothold before the attacker does.
+  \end{center}
+\end{frame}
+
+
+\begin{frame}{Resources}
+  \begin{itemize}
+    \item \href{https://github.com/google/fuzzing}{Google Fuzzing docs \& glossary}
+    \item \href{https://google.github.io/oss-fuzz/}{OSS-Fuzz} \; / \;
+      \href{https://google.github.io/fuzzbench/}{FuzzBench}
+    \item \href{https://aflplus.plus/}{AFL++} \; / \;
+      \href{https://llvm.org/docs/LibFuzzer.html}{libFuzzer} \; / \;
+      \href{https://github.com/google/honggfuzz}{honggfuzz}
+    \item \href{https://github.com/google/syzkaller}{syzkaller} \; / \;
+      \href{https://syzkaller.appspot.com/upstream}{syzbot dashboard}
+    \item \href{https://nyx-fuzz.com/}{kAFL / Nyx} \; / \;
+      \href{https://github.com/intel/kernel-fuzzer-for-xen-project}{k/FX}
+    \item \href{https://github.com/google/clusterfuzz}{ClusterFuzz} \; / \;
+      \href{https://clang.llvm.org/docs/AddressSanitizer.html}{AddressSanitizer}
+    \item \href{https://github.com/google/oss-fuzz-gen}{OSS-Fuzz-Gen} \; / \;
+      \href{https://aicyberchallenge.com/}{DARPA AIxCC}
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{References}
+  \begin{itemize}
+    \item Miller, Fredriksen \& So, \href{https://dl.acm.org/doi/10.1145/96267.96279}{``An
+      Empirical Study of the Reliability of UNIX Utilities''}, CACM, 1990
+    \item Manès et al., \href{https://ieeexplore.ieee.org/document/8863940}{``The Art,
+      Science, and Engineering of Fuzzing: A Survey''}, IEEE TSE, 2021
+    \item B\"ohme et al., \href{https://dl.acm.org/doi/10.1145/2976749.2978428}{``Coverage-based
+      Greybox Fuzzing as Markov Chain'' (AFLFast)}, CCS, 2016
+    \item Klees et al., \href{https://dl.acm.org/doi/10.1145/3243734.3243804}{``Evaluating
+      Fuzz Testing''}, CCS, 2018
+    \item Stephens et al., \href{https://www.ndss-symposium.org/wp-content/uploads/2017/09/driller-augmenting-fuzzing-through-selective-symbolic-execution.pdf}{``Driller:
+      Augmenting Fuzzing Through Selective Symbolic Execution''}, NDSS, 2016
+    \item Schumilo et al., \href{https://nyx-fuzz.com/papers/}{``kAFL: Hardware-Assisted
+      Feedback Fuzzing for OS Kernels''}, USENIX Security, 2017
+  \end{itemize}
+\end{frame}
+
+\end{document}
