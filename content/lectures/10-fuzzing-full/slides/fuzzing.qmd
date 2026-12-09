@@ -1,6 +1,6 @@
 ---
 title: "Fuzzing"
-subtitle: "Software Security and Privacy --- Lecture 11 --- Full"
+subtitle: "Software Security and Privacy --- Lecture 10 --- Full"
 format:
   revealjs:
     theme: default
@@ -17,233 +17,402 @@ format:
 
 # Introduction
 
-## Papers
+## Session Map: The Fuzzing Loop
 
-* [kAFL: Hardware-Assisted Feedback Fuzzing for OS Kernels](https://nyx-fuzz.com/papers/)
-* [Dissecting American Fuzzy Lop: A FuzzBench Evaluation](https://www.ndss-symposium.org/wp-content/uploads/fuzzing2022_23004_paper.pdf)
+![](img/storyline.png){fig-align="center"}
+
+Generate an input, run an instrumented target made to crash loudly, let **coverage feedback** steer toward new code, and fix the crash before it ships --- scaled in CI, tied back to ROP, and now paired with AI.
+
+## Papers to Read (Quiz Next Lecture)
+
+::: {.callout-important title="Read both before the next lecture --- there will be a quiz"}
+1. [**"kAFL: Hardware-Assisted Feedback Fuzzing for OS Kernels"** (USENIX Security 2017)](https://nyx-fuzz.com/papers/)
+    * fuzzing the *kernel*: get coverage from **hardware (Intel PT)**, run under KVM, no source instrumentation --- the state of the art in OS fuzzing
+2. [**"Dissecting American Fuzzy Lop: A FuzzBench Evaluation"** (NDSS FUZZING Workshop, 2022)](https://www.ndss-symposium.org/wp-content/uploads/fuzzing2022_23004_paper.pdf)
+    * an *empirical* dissection of **AFL**: which of its components actually matter, measured rigorously on FuzzBench
+:::
+
+One paper pushes fuzzing into the **kernel**; the other measures what makes a fuzzer **work**. Keep both in mind all session.
+
+## The Story So Far --- and Where Fuzzing Fits
+
+::: {.incremental}
+* Sessions 3--6: attackers turn a bug into **code execution** --- a **ROP** chain, an injection, a privilege escalation
+* Sessions 7--8: **confine** and **isolate** --- contain the damage once a bug is exploited
+* Session 9: **shift left** --- build security in **before** shipping; find the bug first
+* **this session**: **fuzzing** --- the most productive way to *find the memory bug* proactively, automatically, at scale
+* the crash you find today is the **ROP foothold** an attacker does not get tomorrow
+:::
 
 ## SSDLC
 
 ![Secure software development life cycle.](img/ssdlc.png){fig-align="center"}
 
+Fuzzing is one of the "build security in before shipping" activities: it lives in the testing/verification stage of the secure software development life cycle, finding the bug before release.
+
 # Overview
 
 ## Software Testing
 
-* Validating the implementation.
-* "Oracles": specification, contracts.
-* Find bugs and vulnerabilities.
+::: {.incremental}
+* validating the implementation against what it *should* do
+* **"oracles"**: specification, contracts, assertions --- what decides **pass** vs **fail**
+* goal: find **bugs** and **vulnerabilities** before users (and attackers) do
+* the hard part: the dangerous input is the one **nobody thought to write a test for**
+:::
 
 ## Types of Testing
 
-![Types of software testing.](img/types-of-software-testing.png){fig-align="center"}
+![](img/types-of-software-testing.png){fig-align="center" width="60%"}
+
+. . .
+
+fuzzing is **dynamic**, mostly **black/grey-box**, and **automated** --- it generates its own inputs
 
 ## Blackbox / Interface Testing
 
-* Do not care about, or know, the internals.
-* Validate input according to the specification.
-* Send input, validate output.
-* A similar approach is used by fuzzing.
+::: {.incremental}
+* do not care / know the internals
+* validate input according to specification
+* send input, validate output
+* the same "feed input, watch behaviour" approach fuzzing starts from --- then fuzzing **adds a feedback loop**
+:::
 
 ## Property-based Testing
 
-* Define a property for functions.
-* Generate inputs.
-* Use the inputs and "shrink" them to find issues.
+::: {.incremental}
+* define a **property** that must hold for a function (e.g. `decode(encode(x)) == x`)
+* the framework **generates** many inputs automatically
+* on failure it **"shrinks"** the input to a minimal counterexample
+* QuickCheck (Haskell), Hypothesis (Python) --- a close cousin of fuzzing with an **explicit oracle** beyond "it crashed"
+:::
 
 ## Property-based Testing vs. Fuzzing
 
-![Property-based testing compared to fuzzing.](img/property-based-testing.png){fig-align="center"}
+![](img/property-based-testing.png){fig-align="center" width="60%"}
 
 ## Fuzzing (as testing)
 
-* Send quasi-random inputs.
-* Collect results and failures.
-* Do it automatically.
-* Have a feedback loop based on results and behavior.
-* Glossary: <https://github.com/google/fuzzing/blob/master/docs/glossary.md>
+::: {.incremental}
+* send **quasi-random** inputs, at volume
+* collect results and **failures** (the crash is the universal oracle)
+* do it **automatically**, millions of executions
+* have a **feedback loop** based on results / behaviour (coverage)
+* <https://github.com/google/fuzzing/blob/master/docs/glossary.md>
+:::
+
+## A Very Old Idea, Made Sharp
+
+::: {.incremental}
+* **Miller et al., 1990**: fed **random** input to UNIX command-line utilities --- crashed **25--33%** of them
+* the term *"fuzz"* comes from that study; the technique is **30+ years old**
+* what changed: **coverage feedback**, **sanitizers**, cheap **parallelism**, and **continuous** fuzzing in the cloud
+* result: fuzzing went from a party trick to the **dominant** bug-finding method in industry
+:::
 
 ## Pre and Post Fuzzing
 
-* Prepare the initial set of inputs (if any).
-* Write "harnesses" (see later).
-* Analyze the output (crashes).
-* Fix the program.
-
-## OSS Fuzz
-
-* OSS Fuzz: <https://github.com/google/oss-fuzz>, <https://google.github.io/oss-fuzz/>
-
-## Google Fuzzbench
-
-* Google Fuzzbench: <https://github.com/google/fuzzbench>, <https://google.github.io/fuzzbench/>
-
-## AFL
-
-* <https://aflplus.plus/>
-
-## libFuzzer
-
-* <https://llvm.org/docs/LibFuzzer.html>
-
-## honggfuzz
-
-* <https://honggfuzz.dev/>
+::: {.incremental}
+* **before**: prepare an initial set of inputs --- the **seed corpus** (if any)
+* build a **harness**: the entry point that feeds one input to the target (see later)
+* **after**: analyze the output --- **crashes**, hangs, sanitizer reports
+* **triage** (dedup, minimize, root-cause) and **fix** the program --- then add a regression test
+:::
 
 # Fuzzer Types
 
 ## Fuzzer Architecture
 
-![Fuzzer architecture.](img/fuzzing.png){fig-align="center"}
+![](img/fuzzing.png){fig-align="center" width="80%"}
+
+. . .
+
+input generator → target under instrumentation → monitor for crashes/coverage → feed results back
 
 ## Dumb vs Smart Fuzzing
 
-* Dumb: pure random data.
-* Smart: knows the data format.
-* Dumb: simpler, but random.
-* Smart: more complex.
+::: {.incremental}
+* **dumb**: pure random data --- ignores input structure
+* **smart**: knows the data format (headers, checksums, grammar)
+* dumb: simpler, but wastes runs on inputs rejected at the first parse check
+* smart: more complex to build, but reaches **deep** code paths
+* the *magic-bytes / checksum* problem is exactly why **coverage feedback** (greybox) was invented
+:::
 
-## Blackbox vs Whitebox Fuzzing
+## Blackbox vs Greybox vs Whitebox Fuzzing
 
-![Blackbox vs whitebox fuzzing types.](img/fuzzing-types.png){fig-align="center"}
+![](img/fuzzing-types.png){fig-align="center"}
+
+. . .
+
+**blackbox**: I/O only &nbsp; **greybox**: lightweight coverage feedback &nbsp; **whitebox**: program analysis / symbolic execution
+
+## The Greybox Sweet Spot
+
+::: {.incremental}
+* **blackbox** is cheap but blind; **whitebox** is precise but slow and heavy
+* **greybox**: add *lightweight* coverage instrumentation --- almost free, hugely informative
+* keep an input as a **new seed** only if it reaches **new code** --- the corpus **evolves** toward unexplored paths
+* this one idea (AFL, 2013) is why modern fuzzing **exploded** --- it finds the magic bytes on its own
+:::
 
 ## Fuzzer Harness
 
-* A testing harness.
-* An entry point in the program executable.
-* Update the code to provide input.
+::: {.incremental}
+* a **testing harness**: the glue that turns one input into one run of the target
+* an **entry point** in the program / library executable
+* update the code to **accept the fuzzer's input** (stdin, a file, a buffer)
+* the **libFuzzer** convention: `int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)`
+* a **good harness** is most of the work --- it decides what code the fuzzer can even reach
+:::
 
 ## Mutation vs Generational Fuzzing
 
-![Mutation-based vs generation-based fuzzing.](img/mutation-vs-generation.jpg){fig-align="center"}
+![](img/mutation-vs-generation.jpg){fig-align="center" width="82%"}
+
+. . .
+
+**mutation**: perturb real samples (bit-flips, splices) &nbsp; **generational**: build inputs from a **model/grammar** of the format
 
 ## Payload Fuzzing vs API Fuzzing
 
-* Payload: create input, send it to the program, capture the output.
-* The program has input functions: standard input (generally), files, sockets.
-* API fuzzing: for a library, the input is sent via calls (structures).
-* Do the API call, receive the output.
-* Analyze crashes.
+::: {.incremental}
+* **payload**: create input, send it to the program, capture output
+    * the program has input surfaces: **standard input**, **files**, **sockets**
+* **API fuzzing**: the target is a **library**; input is a **sequence of calls** with structured arguments
+* make the call, receive the return value / state, **analyze crashes**
+* most of **OSS-Fuzz** is libFuzzer-style **API** fuzzing of parsing libraries
+:::
+
+# Coverage & Instrumentation
 
 ## Coverage-based Fuzzing
 
-![Coverage-based fuzzing.](img/coverage-based-fuzzing.png){fig-align="center"}
+![](img/coverage-based-fuzzing.png){fig-align="center"}
 
 ## Coverage-based Fuzzing Process
 
-![Coverage-based fuzzing process.](img/coverage-based-fuzzing-process.png){fig-align="center"}
+![](img/coverage-based-fuzzing-process.png){fig-align="center"}
 
-## GCOV, KCOV
+## GCOV, KCOV --- Build-time Coverage
 
-* GCOV, the GNU coverage tool, instruments source code at build time.
-* KCOV provides coverage for the Linux kernel, exposed via debugfs.
-* Both are enabled at build time.
-* Also bcov, lcov.
+::: {.incremental}
+* **GCOV**: GNU coverage tool --- instruments **source** at build time
+* **KCOV**: coverage for the **Linux kernel**, exposed via `debugfs` --- the engine behind **syzkaller**
+* both **enabled at build time** (`-fsanitize-coverage`, `CONFIG_KCOV`)
+* also **lcov**, **bcov**; LLVM **SanitizerCoverage** is the modern workhorse (AFL++, libFuzzer)
+:::
 
-## Runtime Instrumentation Coverage
+## Runtime / Binary-only Instrumentation
 
-* Can also work on binary code.
-* Instrument programs at runtime.
-* Slower than build-time instrumentation.
-* No need to rebuild.
+::: {.incremental}
+* when you **cannot rebuild**: closed-source, firmware, third-party blobs
+* instrument the program **at runtime**: QEMU mode, **DynamoRIO**, **Intel Pin**, Frida
+* **slower** than build-time instrumentation --- but no source needed
+* or get coverage from **hardware**: **Intel PT** (processor trace) --- the kAFL / Nyx approach
+:::
 
-## Using Sanitizers
+## Using Sanitizers --- Make Bugs Loud
 
-* Use them for fuzzing builds.
-* They force crashes to appear.
-* Without sanitizers, some crashes may not appear.
-* ASan, KASAN.
+::: {.incremental}
+* build the fuzz target **with sanitizers** --- they **force silent corruption to crash**
+* **ASan** (out-of-bounds, use-after-free), **UBSan** (undefined behaviour), **MSan** (uninitialized reads), **TSan** (races), **KASAN** (kernel)
+* without them, a heap overflow may **corrupt silently** and never crash --- the fuzzer sees nothing
+* sanitizers are the **oracle amplifier**: they turn "no observable effect" into a catchable, localized report
+:::
 
-## Fork Server
+## Fork Server --- Make Runs Cheap
 
-* Start new instances per input.
-* Quick start of new instances.
-* Works as a "harness" to quickly get an application to serve a new input.
-* Can parallelize runs.
+::: {.incremental}
+* start a fresh target instance **per input** --- but `execve` + loader + init is **expensive**
+* the **fork server**: initialize **once**, then `fork()` a clone per input, skipping startup
+* a "harness" that gets the app to serve a new input **fast** --- executions/sec is the currency of fuzzing
+* combine with **persistent mode** (loop in-process) and **massive parallelism** --- thousands of exec/s per core
+:::
 
 # API / OS Fuzzing
 
 ## API Fuzzing
 
-* Instead of a payload, construct arguments (structures).
-* It is similar to a set of payloads.
-* Make a call to a function with arguments, instead of sending a payload.
-* Receive the function return value, instead of looking at the output.
-* Still aim to capture crashes.
-
-## Restler
-
-* <https://github.com/microsoft/restler-fuzzer>
-* Stateful REST API fuzzing tool.
-* Fuzzes services.
-* Steps: definition, test endpoints, fuzz.
-
-## Restler (2)
-
-![Restler full workflow.](img/restler-full.jpg){fig-align="center"}
+::: {.incremental}
+* instead of a payload, construct **arguments** (structures)
+* it is similar to a set of payloads --- a **sequence** of calls
+* make the call with arguments instead of sending a payload
+* receive the return value / observe state instead of reading output
+* still aim to **capture crashes** (with sanitizers underneath)
+:::
 
 ## OS Fuzzing
 
-* Fuzz the OS syscall interface.
-* Run inside a virtual machine.
-* Have some sort of manager interface to capture crashes and restart virtual machines.
-* How to capture coverage?
+::: {.incremental}
+* fuzz the **syscall interface** --- the kernel is the ultimate high-value, untrusted-input target
+* run **inside a virtual machine** --- a kernel crash takes the whole OS down
+* a **manager** outside the VM captures crashes and **restarts** the VM
+* the hard question: **how do you get coverage** from inside a running kernel?
+:::
 
 ## Syzkaller
 
-![Syzkaller architecture.](img/syzkaller.png){fig-align="center"}
+![](img/syzkaller.png){fig-align="center" width="88%"}
+
+. . .
+
+KCOV for coverage, **syscall descriptions** for structure; Google's **syzbot** runs it continuously and has filed **thousands** of Linux kernel bugs
 
 ## kAFL / Nyx
 
-* KVM-based.
-* Use Intel PT (processor trace) for coverage.
-* No build-level coverage part required.
+::: {.incremental}
+* **KVM**-based --- fuzz an OS / hypervisor at near-native speed
+* use **Intel PT** (processor trace) for **coverage** --- from hardware, not from a rebuild
+* **no build-level coverage** part required --- fuzz what you cannot instrument
+* **Nyx**: snapshot-based, structured, for complex targets (hypervisors, full systems)
+:::
 
 ## kAFL
 
-![kAFL architecture.](img/kafl.png){fig-align="center"}
+![](img/kafl.png){fig-align="center"}
 
 ## Nyx
 
-![Nyx architecture.](img/nyx.png){fig-align="center"}
+![](img/nyx.png){fig-align="center"}
 
 ## k/FX
 
+::: {.incremental}
 * <https://github.com/intel/kernel-fuzzer-for-xen-project>
-* Kernel fuzzer.
-* Uses Xen, VMI, AFL.
+* a **kernel fuzzer** built on **Xen**
+* uses **VMI** (virtual machine introspection) + **AFL**
+* same theme: get **coverage** and **snapshots** from the **virtualization layer**
+:::
 
 # State of the Art
 
+## Return-Oriented Programming, Revisited
+
+::: {.incremental}
+* ROP (Sessions 3--6): chain existing `ret`-terminated **gadgets** to run arbitrary logic **without injecting code** --- it defeats DEP/W^X
+* but a ROP chain **needs a foothold**: a **memory-corruption bug** (overflow, use-after-free) to hijack control flow first
+* **fuzzing is how you find that foothold** --- proactively, before the attacker, with **sanitizers** making it loud
+* find & fix the overflow ⇒ **no foothold** ⇒ **no ROP chain**
+* ROP is the **yardstick**: fuzzing earns its keep by catching the exact bug class that starts the chain
+:::
+
+## Modern Vulnerabilities: Found (or Missed) by Fuzzing
+
+::: {.incremental}
+* **Heartbleed** (CVE-2014-0160, OpenSSL): a missing bounds check --- a fuzzer + ASan finds it in **seconds** (and now does, in OSS-Fuzz)
+* **Cloudbleed** (2017, Cloudflare): a buffer over-read leaking memory into cached pages --- a classic fuzzable parser bug
+* **syzbot**: **thousands** of Linux kernel bugs, found and auto-reported continuously
+* **OSS-Fuzz**: tens of thousands of bugs across **1000+** projects (sqlite, OpenSSL, libpng, ffmpeg, …)
+* the lesson: ubiquitous **parsers** and **protocol libraries** are exactly what fuzzing is best at
+:::
+
+## Modern Fuzzers
+
+::: {.incremental}
+* **AFL** / **AFL++**: the coverage-guided greybox workhorse
+* **libFuzzer**: in-process, API-level (LLVM)
+* **honggfuzz**: multi-threaded, hardware-feedback capable
+* **OSS-Fuzz**: continuous fuzzing as a service for open source --- <https://google.github.io/oss-fuzz/>
+* **FuzzBench**: fair, reproducible fuzzer benchmarking --- <https://google.github.io/fuzzbench/>
+:::
+
+## Fuzzing Is Not Magic: Evaluate It Honestly
+
+::: {.incremental}
+* fuzzers are **randomized** --- one run tells you little
+* **Klees et al. (CCS 2018)**, "Evaluating Fuzz Testing": most papers measured it **wrong**
+* do it right: **many trials**, report **variance**, use **statistical** tests, fix the **time budget** and **seeds**
+* measure what matters: **bugs found** (ground truth), not just coverage or crash counts
+* this rigor is exactly what **FuzzBench** and the AFL-dissection paper provide
+:::
+
+## Beyond Fuzzing: Symbolic & Concolic Execution
+
+::: {.incremental}
+* fuzzing is weak at **narrow** checks (`if (x == 0xdeadbeef)`)
+* **symbolic execution**: treat input as symbols, **solve** (SMT) for inputs that take a given branch
+* **concolic** (concrete + symbolic): **KLEE**, **angr**, **SAGE**, **S2E**
+* **hybrid fuzzing** (**Driller**, QSYM): fuzz fast, call the solver only when stuck --- best of both
+:::
+
 ## Cyber-Reasoning Systems (CRS)
 
-* Fully autonomous.
-* Analyze a system, detect vulnerabilities, create exploits, self-heal.
-* Combine fuzzing, symbolic execution and other techniques.
-* DARPA Cyber Grand Challenge 2016: <https://www.darpa.mil/program/cyber-grand-challenge>
+::: {.incremental}
+* fully **autonomous**: analyze a system, **find** the vulnerability, **prove** it, **patch** it --- no human in the loop
+* combine **fuzzing**, **symbolic execution** and program analysis
+* **DARPA Cyber Grand Challenge, 2016**: the first all-machine CTF --- <https://www.darpa.mil/program/cyber-grand-challenge>
+* the idea that the next slide brings up to date with **LLMs**
+:::
+
+## Fuzzing in the Age of AI
+
+::: {.incremental}
+* **LLMs write the hard part**: harnesses and seeds --- **OSS-Fuzz-Gen** found bugs in code fuzzed for **years** (e.g. a long-standing OpenSSL issue, CVE-2024-9143)
+* **Big Sleep** (Google Project Zero + DeepMind, 2024): an LLM agent found an exploitable **SQLite** bug that **fuzzing had missed**
+* **DARPA AIxCC** (DEF CON, Aug 2025): AI cyber-reasoning systems find *and* patch bugs at scale --- **Team Atlanta** won ($4M); the CGC, reborn with LLMs
+* but the **sanitized crash is still the oracle**: AI **proposes** inputs/patches, the **instrumented run disposes**
+* **fuzzing + AI**, not either alone --- the loop stays; AI makes it smarter
+:::
 
 # Summary
 
+## Take-aways
+
+::: {.incremental}
+1. **Fuzzing** is cheap, automated, **proactive** bug discovery: flood the target with inputs and let the **crash** be the oracle.
+2. The engine is the **coverage-guided greybox loop**: keep inputs that reach **new code**, and make bugs loud with **sanitizers**.
+3. **Match the interface**: payload (stdin/file/socket), **API** (libFuzzer), or **OS kernel** (syzkaller/KCOV, kAFL/Nyx via Intel PT).
+4. **Scale and measure**: **fork servers** + parallelism, continuous **OSS-Fuzz** in CI, honest evaluation (**FuzzBench**, Klees et al.).
+5. **ROP is the yardstick**: fuzzing finds the memory-corruption foothold first. Combine with **symbolic execution** and **AI** --- **no single technique finds everything**.
+:::
+
 ## Keywords
 
-* SSDLC
-* software testing
-* fuzzing
-* smart fuzzing
-* dumb fuzzing
-* whitebox fuzzing
-* blackbox fuzzing
-* Google Fuzz Project
-* AFL
-* libFuzzer
-* Honggfuzz
-* mutations
-* generational fuzzing
-* initial corpus
-* harness
-* coverage
-* payload fuzzing
-* API fuzzing
-* Restler
-* Syzkaller
-* kAFL
+:::: {.columns}
+::: {.column width="50%"}
+* fuzzing, oracle, crash
+* seed corpus, harness
+* mutation vs generational
+* dumb vs smart
+* blackbox / greybox / whitebox
+* coverage-guided greybox
+* AFL / AFL++ / libFuzzer
+* sanitizers (ASan, KASAN)
+:::
+::: {.column width="50%"}
+* coverage: GCOV, KCOV, Intel PT
+* fork server, persistent mode
+* API fuzzing, OS fuzzing
+* syzkaller, kAFL, Nyx
+* OSS-Fuzz, FuzzBench
+* symbolic / concolic, hybrid
+* cyber-reasoning systems
+* fuzzing + AI (AIxCC, Big Sleep)
+:::
+::::
+
+## The Whole Session in One Picture
+
+![](img/storyline.png){fig-align="center"}
+
+Generate and mutate inputs, run an instrumented target with sanitizers, let coverage feedback evolve the corpus, scale it in CI (OSS-Fuzz), fuzz the right interface (payload / API / kernel), triage every crash --- and find the ROP foothold before the attacker does.
+
+## Resources
+
+* [Google Fuzzing docs & glossary](https://github.com/google/fuzzing)
+* [OSS-Fuzz](https://google.github.io/oss-fuzz/) / [FuzzBench](https://google.github.io/fuzzbench/)
+* [AFL++](https://aflplus.plus/) / [libFuzzer](https://llvm.org/docs/LibFuzzer.html) / [honggfuzz](https://github.com/google/honggfuzz)
+* [syzkaller](https://github.com/google/syzkaller) / [syzbot dashboard](https://syzkaller.appspot.com/upstream)
+* [kAFL / Nyx](https://nyx-fuzz.com/) / [k/FX](https://github.com/intel/kernel-fuzzer-for-xen-project)
+* [ClusterFuzz](https://github.com/google/clusterfuzz) / [AddressSanitizer](https://clang.llvm.org/docs/AddressSanitizer.html)
+* [OSS-Fuzz-Gen](https://github.com/google/oss-fuzz-gen) / [DARPA AIxCC](https://aicyberchallenge.com/)
+
+## References
+
+* Miller, Fredriksen & So, ["An Empirical Study of the Reliability of UNIX Utilities"](https://dl.acm.org/doi/10.1145/96267.96279), CACM, 1990
+* Manès et al., ["The Art, Science, and Engineering of Fuzzing: A Survey"](https://ieeexplore.ieee.org/document/8863940), IEEE TSE, 2021
+* Böhme et al., ["Coverage-based Greybox Fuzzing as Markov Chain" (AFLFast)](https://dl.acm.org/doi/10.1145/2976749.2978428), CCS, 2016
+* Klees et al., ["Evaluating Fuzz Testing"](https://dl.acm.org/doi/10.1145/3243734.3243804), CCS, 2018
+* Stephens et al., ["Driller: Augmenting Fuzzing Through Selective Symbolic Execution"](https://www.ndss-symposium.org/wp-content/uploads/2017/09/driller-augmenting-fuzzing-through-selective-symbolic-execution.pdf), NDSS, 2016
+* Schumilo et al., ["kAFL: Hardware-Assisted Feedback Fuzzing for OS Kernels"](https://nyx-fuzz.com/papers/), USENIX Security, 2017
